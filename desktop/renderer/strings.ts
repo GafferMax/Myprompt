@@ -84,11 +84,13 @@ export const bareCommandCatalog: Array<{ usage: string; summary: string }> = [
   { usage: 'effort <low|medium|high|xhigh|max>', summary: 'Choose the transform effort level' },
   { usage: 'log', summary: 'Show recent runs and saved benchmarks' },
   { usage: 'key <PROVIDER> <apiKey>', summary: 'Save a provider key, or show key status' },
-  { usage: 'provider <name>', summary: 'Switch active provider (claude, claude-cli, openai, grok)' },
+  { usage: 'provider <name>', summary: 'Switch active provider (claude, claude-cli, agy-cli, openai, grok)' },
   { usage: 'model <name|default>', summary: 'Set or reset active provider model override' },
   { usage: 'hotkey <accelerator>', summary: 'Set global summon shortcut (default Ctrl+Alt+P)' },
   { usage: 'test', summary: 'Test-drive the latest prompt template with sample values' },
-  { usage: 'send [claude] [dir]', summary: 'Export latest output to .md or open in Claude CLI' },
+  { usage: 'eval-live', summary: 'Verify latest prompt on 3 live test cases (nominal, edge, missing-data)' },
+  { usage: 'compare', summary: 'Compare the last two prompt runs (A/B metrics & hygiene diff)' },
+  { usage: 'send [agy|claude] [dir]', summary: 'Export latest output to .md or open in AGY / Claude CLI' },
   { usage: 'stat', summary: 'Show desktop process telemetry once' },
   { usage: 'mode', summary: 'Show the active mode, lane, profile, effort, and output' },
   { usage: 'copy', summary: 'Copy the last result to the clipboard' },
@@ -134,6 +136,9 @@ export const actionRerunAria = 'Rerun'
 
 export const actionEvaluateLabel = '[e] evaluate'
 export const actionEvaluateAria = 'Evaluate result'
+
+export const actionVerifyLabel = '[v] verify'
+export const actionVerifyAria = 'Verify output on 3 live test cases'
 
 export const actionTestLabel = '[t] test'
 export const actionTestAria = 'Test-drive template'
@@ -189,6 +194,11 @@ export function stillRunning(seconds: number): string {
 }
 
 export const evaluatorPending = '[WAIT] Evaluator is processing the saved output...'
+
+export const outputEvalPending =
+  '[WAIT] Running 3-case live output verification (nominal, edge, missing-data)...'
+
+export const noOutputToVerify = '[ERROR] No output available to verify yet.'
 
 export const benchmarkPending = '[WAIT] Benchmark is running the acceptance harness...'
 
@@ -367,11 +377,15 @@ export const testDrivePending = '[WAIT] Running template test-drive with sample 
 export const noOutputToSend = '[ERROR] No output available to export yet.'
 
 export function sendExportedNotice(filePath: string): string {
-  return `[SAVED] Exported to ${filePath} (tip: run "send claude <dir>" to open in Claude CLI)`
+  return `[SAVED] Exported to ${filePath} (tip: run "send agy" or "send claude <dir>")`
 }
 
 export function sendLaunchedClaudeNotice(filePath: string): string {
   return `[DONE] Exported to ${filePath} and opened Claude CLI terminal.`
+}
+
+export function sendLaunchedAgyNotice(filePath: string): string {
+  return `[DONE] Exported to ${filePath} and opened Antigravity CLI (agy) terminal.`
 }
 
 // ── Repository Context ──────────────────────────────────────────────────────

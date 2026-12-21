@@ -139,7 +139,14 @@ interface DesktopShellState {
   >
 }
 
-type DesktopLLMProvider = 'CLAUDE' | 'CLAUDE_CLI' | 'OPENAI' | 'MISTRAL' | 'QWEN' | 'GROK'
+type DesktopLLMProvider =
+  | 'CLAUDE'
+  | 'CLAUDE_CLI'
+  | 'AGY_CLI'
+  | 'OPENAI'
+  | 'MISTRAL'
+  | 'QWEN'
+  | 'GROK'
 
 type DesktopWindow = Window &
   typeof globalThis & {
@@ -1325,6 +1332,26 @@ function buildResultActions(copyText: string, runRecord?: DesktopRunRecord): Con
         setExecutionState(false)
         button.disabled = false
         button.textContent = strings.actionEvaluateLabel
+        input?.focus()
+      }
+    },
+  })
+
+  actions.push({
+    label: strings.actionVerifyLabel,
+    ariaLabel: strings.actionVerifyAria,
+    handler: async (button) => {
+      if (!desktopWindow.sentraDesktop?.invoke || !display || isExecuting) {
+        return
+      }
+
+      button.disabled = true
+      button.textContent = strings.transientRunning
+      try {
+        await runLiveOutputEval(display, runRecord)
+      } finally {
+        button.disabled = false
+        button.textContent = strings.actionVerifyLabel
         input?.focus()
       }
     },
@@ -3009,6 +3036,16 @@ function normalizeProviderAlias(raw: string): DesktopLLMProvider | null {
   if (!token) return null
   if (token === 'claude' || token === 'anthropic') return 'CLAUDE'
   if (token === 'claude-cli' || token === 'claude_cli' || token === 'cli') return 'CLAUDE_CLI'
+  if (
+    token === 'agy' ||
+    token === 'agy-cli' ||
+    token === 'agy_cli' ||
+    token === 'antigravity' ||
+    token === 'gemini' ||
+    token === 'helium'
+  ) {
+    return 'AGY_CLI'
+  }
   if (token === 'openai' || token === 'gpt') return 'OPENAI'
   if (token === 'grok' || token === 'xai') return 'GROK'
   if (token === 'mistral') return 'MISTRAL'
@@ -3091,7 +3128,7 @@ async function runProviderCommand(container: HTMLElement, rest: string) {
       appendConsoleLine(
         container,
         'sys',
-        '[ERROR] provider accepts: claude, claude-cli, openai, grok, mistral, qwen.'
+        '[ERROR] provider accepts: claude, claude-cli, agy-cli, openai, grok, mistral, qwen.'
       )
       return
     }
@@ -3232,6 +3269,101 @@ async function answerTestDriveVariable(
   await executeTemplateTestDrive(container, round.template, values)
 }
 
+function formatLiveEvalResult(result: unknown): string {
+  if (!isObjectRecord(result)) {
+    return formatDesktopResult(result)
+  }
+  const passedCount = typeof result.passedCount === 'number' ? result.passedCount : 0
+  const totalCount = typeof result.totalCount === 'number' ? result.totalCount : 0
+  const passRate = typeof result.passRate === 'number' ? result.passRate : 0
+  const avgScore = typeof result.averageScore === 'number' ? result.averageScore : 0
+  const summary = typeof result.summary === 'string' ? result.summary : ''
+  const cases = Array.isArray(result.cases) ? result.cases : []
+
+  const lines = [
+    `## Output Verification (${passedCount}/${totalCount} passed · ${passRate}% · avg ${avgScore}/10)`,
+    '',
+  ]
+  for (const rawCase of cases) {
+    if (!isObjectRecord(rawCase)) continue
+    const badge = rawCase.passed === true ? 'PASS' : 'FAIL'
+    const label = typeof rawCase.label === 'string' ? rawCase.label : String(rawCase.id ?? 'case')
+    const score = typeof rawCase.score === 'number' ? rawCase.score : 0
+    const reason = typeof rawCase.reason === 'string' ? rawCase.reason : ''
+    lines.push(`- [${badge}] ${label} (${score}/10) — ${reason}`)
+    if (Array.isArray(rawCase.deterministicChecks) && rawCase.deterministicChecks.length > 0) {
+      lines.push(`  Checks: ${rawCase.deterministicChecks.join(' | ')}`)
+    }
+  }
+  if (summary) {
+    lines.push('', `Summary: ${summary}`)
+  }
+  return lines.join('\n')
+}
+
+async function runLiveOutputEval(container: HTMLElement, targetRecord = lastRunRecord) {
+  if (!targetRecord) {
+    appendConsoleLine(container, 'sys', strings.noOutputToVerify)
+    return
+  }
+  if (!desktopWindow.sentraDesktop?.invoke || isExecuting) {
+    return
+  }
+
+  setExecutionState(true)
+  const started = Date.now()
+  appendConsoleLine(container, 'user', 'eval-live')
+  appendConsoleLine(container, 'sys', strings.outputEvalPending)
+  try {
+    const result = await desktopWindow.sentraDesktop.invoke('desktop:command', {
+      command: 'evaluate:live',
+      payload: {
+        promptText: targetRecord.outputText,
+        provider: targetRecord.targetLlm,
+        ...(targetRecord.outputKind === 'PROMPT_TEMPLATE' && lastPromptTemplate?.variables?.length
+          ? { variables: lastPromptTemplate.variables }
+          : {}),
+      },
+    })
+    appendConsoleLine(container, 'agent', formatLiveEvalResult(result))
+    appendConsoleLine(
+      container,
+      'sys',
+      strings.evaluationFinishedIn(Math.round((Date.now() - started) / 1000))
+    )
+  } catch (error) {
+    appendConsoleLine(container, 'sys', `[ERROR] ${formatDesktopErrorMessage(error)}`)
+  } finally {
+    setExecutionState(false)
+    input?.focus()
+  }
+}
+
+async function runCompareCommand(container: HTMLElement) {
+  if (!desktopWindow.sentraDesktop?.invoke || isExecuting) {
+    return
+  }
+  setExecutionState(true)
+  try {
+    const res = await desktopWindow.sentraDesktop.invoke('desktop:command', {
+      command: 'workspace:compare',
+      payload: {},
+    })
+    if (isObjectRecord(res) && typeof res.report === 'string') {
+      appendConsoleLine(container, 'agent', res.report)
+    } else if (isObjectRecord(res) && typeof res.message === 'string') {
+      appendConsoleLine(container, 'sys', `[WARN] ${res.message}`)
+    } else {
+      appendConsoleLine(container, 'agent', formatDesktopResult(res))
+    }
+  } catch (error) {
+    appendConsoleLine(container, 'sys', `[ERROR] ${formatDesktopErrorMessage(error)}`)
+  } finally {
+    setExecutionState(false)
+    input?.focus()
+  }
+}
+
 async function runSendCommand(container: HTMLElement, rest: string) {
   if (!lastRunRecord) {
     appendConsoleLine(container, 'sys', strings.noOutputToSend)
@@ -3241,9 +3373,16 @@ async function runSendCommand(container: HTMLElement, rest: string) {
   const trimmed = rest.trim()
   const parts = trimmed ? trimmed.split(/\s+/) : []
   const head = (parts[0] ?? '').toLowerCase()
-  const target: 'file' | 'claude-cli' = head === 'claude' ? 'claude-cli' : 'file'
+  const target: 'file' | 'claude-cli' | 'agy-cli' =
+    head === 'agy' || head === 'antigravity'
+      ? 'agy-cli'
+      : head === 'claude'
+        ? 'claude-cli'
+        : 'file'
   const rawDir =
-    head === 'claude' || head === 'file' ? parts.slice(1).join(' ').trim() : trimmed
+    head === 'claude' || head === 'agy' || head === 'antigravity' || head === 'file'
+      ? parts.slice(1).join(' ').trim()
+      : trimmed
   const destinationDir = rawDir ? stripQuotes(rawDir) : undefined
 
   setExecutionState(true)
@@ -3264,9 +3403,11 @@ async function runSendCommand(container: HTMLElement, rest: string) {
     appendConsoleLine(
       container,
       'sys',
-      target === 'claude-cli' && launched
-        ? strings.sendLaunchedClaudeNotice(filePath)
-        : strings.sendExportedNotice(filePath)
+      target === 'agy-cli' && launched
+        ? strings.sendLaunchedAgyNotice(filePath)
+        : target === 'claude-cli' && launched
+          ? strings.sendLaunchedClaudeNotice(filePath)
+          : strings.sendExportedNotice(filePath)
     )
   } catch (error) {
     appendConsoleLine(container, 'sys', `[ERROR] ${formatDesktopErrorMessage(error)}`)
@@ -3726,6 +3867,13 @@ async function runConsoleInput(container: HTMLElement, value: string) {
       return
     case 'test':
       await startTemplateTestDrive(container)
+      return
+    case 'eval-live':
+    case 'verify':
+      await runLiveOutputEval(container)
+      return
+    case 'compare':
+      await runCompareCommand(container)
       return
     case 'send':
       await runSendCommand(container, rest)

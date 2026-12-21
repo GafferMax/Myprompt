@@ -38,6 +38,8 @@ const PROVIDER_ENV_KEYS = [
   'ANTHROPIC_MODEL',
   'SENTRA_CLAUDE_CLI',
   'CLAUDE_CLI_MODEL',
+  'SENTRA_AGY_CLI',
+  'AGY_CLI_MODEL',
   'MISTRAL_API_KEY',
   'QWEN_API_KEY',
   'SENTRA_DESKTOP_PROVIDER',
@@ -341,9 +343,10 @@ test('Optimizer stage selection is contained and does not invoke a provider', as
   }
 })
 
-test('The window is sized in columns and rows: 112×28 on first run, the user’s size afterwards', async ({}, testInfo: TestInfo) => {
+test('The window is sized in columns and rows: 112×28 on first run, the user’s size afterwards, and always opens top-left', async ({}, testInfo: TestInfo) => {
   const first = await launchShell()
   let userSize: number[] = []
+  let topLeft: number[] = []
 
   try {
     const appWindow = await first.app.firstWindow()
@@ -356,6 +359,16 @@ test('The window is sized in columns and rows: 112×28 on first run, the user’
     const minimumSize = await first.app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].getMinimumSize(),
     )
+    const initialPosition = await first.app.evaluate(({ BrowserWindow, screen }) => {
+      const workArea = screen.getPrimaryDisplay().workArea
+      return {
+        position: BrowserWindow.getAllWindows()[0].getPosition(),
+        topLeft: [workArea.x, workArea.y],
+      }
+    })
+    topLeft = initialPosition.topLeft
+    expect(initialPosition.position).toEqual(topLeft)
+
     const transcript = await appWindow.locator('#display').evaluate((display) => ({
       clientWidth: display.clientWidth,
       clientHeight: display.clientHeight,
@@ -367,6 +380,7 @@ test('The window is sized in columns and rows: 112×28 on first run, the user’
       fit: grid.fit,
       contentSize,
       minimumSize,
+      initialPosition: initialPosition.position,
       columnsThatFit: (transcript.clientWidth - CHROME.padX * 2) / grid.cell.width,
       rowsThatFit: (transcript.clientHeight - CHROME.padY * 2) / grid.cell.height,
     }
@@ -381,10 +395,12 @@ test('The window is sized in columns and rows: 112×28 on first run, the user’
     expect(report.columnsThatFit).toBeGreaterThanOrEqual(GRID_TARGET.columns - 0.01)
     expect(report.rowsThatFit).toBeGreaterThanOrEqual(GRID_TARGET.rows - 0.01)
 
-    // The user resizes; that size is what the next launch must keep.
-    userSize = await first.app.evaluate(({ BrowserWindow }) => {
+    // The user resizes and moves the window away; next launch must keep size and reset to top-left.
+    userSize = await first.app.evaluate(({ BrowserWindow, screen }) => {
       const win = BrowserWindow.getAllWindows()[0]
+      const workArea = screen.getPrimaryDisplay().workArea
       win.setContentSize(1100, 700)
+      win.setPosition(workArea.x + 240, workArea.y + 180)
       return win.getContentSize()
     })
     expect(userSize).toEqual([1100, 700])
@@ -398,12 +414,17 @@ test('The window is sized in columns and rows: 112×28 on first run, the user’
     await waitForBoot(appWindow)
 
     const grid = await readGridState(appWindow)
-    const contentSize = await second.app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].getContentSize(),
-    )
+    const state = await second.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      return {
+        contentSize: win.getContentSize(),
+        position: win.getPosition(),
+      }
+    })
     expect(grid.fit.applied).toBe(false)
     expect(grid.fit.reason).toBe('persisted')
-    expect(contentSize).toEqual(userSize)
+    expect(state.contentSize).toEqual(userSize)
+    expect(state.position).toEqual(topLeft)
   } finally {
     await second.app.close()
     removeUserData(second.userData)

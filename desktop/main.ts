@@ -67,6 +67,8 @@ const DESKTOP_ENV_OVERRIDE_KEYS = [
   'ANTHROPIC_MODEL',
   'SENTRA_CLAUDE_CLI',
   'CLAUDE_CLI_MODEL',
+  'SENTRA_AGY_CLI',
+  'AGY_CLI_MODEL',
   'MISTRAL_API_KEY',
   'QWEN_API_KEY',
   'SENTRA_DESKTOP_PROVIDER',
@@ -103,7 +105,7 @@ function loadDesktopEnv() {
 
 loadDesktopEnv()
 
-type DesktopProviderName = 'CLAUDE' | 'CLAUDE_CLI' | 'OPENAI' | 'MISTRAL' | 'QWEN' | 'GROK'
+type DesktopProviderName = 'CLAUDE' | 'CLAUDE_CLI' | 'AGY_CLI' | 'OPENAI' | 'MISTRAL' | 'QWEN' | 'GROK'
 
 interface DesktopShellProviderState {
   modelChip: string
@@ -182,6 +184,7 @@ function getPreferredLoadedProvider(): DesktopProviderName | null {
   // Claude-first: Anthropic API wins, then opt-in Claude CLI, then remaining providers.
   if (process.env.ANTHROPIC_API_KEY?.trim()) return 'CLAUDE'
   if (process.env.SENTRA_CLAUDE_CLI?.trim() === '1') return 'CLAUDE_CLI'
+  if (process.env.SENTRA_AGY_CLI?.trim() === '1') return 'AGY_CLI'
   if (process.env.XAI_API_KEY?.trim()) return 'GROK'
   if (process.env.OPENAI_API_KEY?.trim()) return 'OPENAI'
   if (process.env.MISTRAL_API_KEY?.trim()) return 'MISTRAL'
@@ -263,6 +266,16 @@ function getShellProviderState(): DesktopShellProviderState {
     }
   }
 
+  if (providerReadiness.activeProvider === 'AGY_CLI') {
+    const model = process.env.AGY_CLI_MODEL?.trim() || DEFAULT_MODEL_MAP.AGY_CLI
+    return {
+      preferredProvider: 'AGY_CLI',
+      preferredModel: model,
+      modelChip: 'agy-cli-ready',
+      providerReadiness,
+    }
+  }
+
   return {
     preferredProvider: providerReadiness.activeProvider,
     preferredModel: DEFAULT_MODEL_MAP[providerReadiness.activeProvider],
@@ -306,7 +319,8 @@ function appendDesktopEnvWarning() {
     process.env.XAI_API_KEY?.trim() ||
     process.env.OPENAI_API_KEY?.trim() ||
     process.env.ANTHROPIC_API_KEY?.trim() ||
-    process.env.SENTRA_CLAUDE_CLI?.trim() === '1'
+    process.env.SENTRA_CLAUDE_CLI?.trim() === '1' ||
+    process.env.SENTRA_AGY_CLI?.trim() === '1'
 
   if (hasAnyDesktopProvider) {
     return
@@ -378,7 +392,17 @@ function resolveWindowStatePath() {
   return path.join(baseDir, 'sentra-desktop-window-state.json')
 }
 
+function getTopLeftWindowPosition(): { x: number; y: number } {
+  try {
+    const { x, y } = screen.getPrimaryDisplay().workArea
+    return { x, y }
+  } catch {
+    return { x: 0, y: 0 }
+  }
+}
+
 function loadWindowState(): typeof DEFAULT_WINDOW {
+  const topLeft = getTopLeftWindowPosition()
   const statePath = resolveWindowStatePath()
   if (existsSync(statePath)) {
     try {
@@ -389,25 +413,19 @@ function loadWindowState(): typeof DEFAULT_WINDOW {
         return {
           width: typeof saved.width === 'number' ? saved.width : DEFAULT_WINDOW.width,
           height: typeof saved.height === 'number' ? saved.height : DEFAULT_WINDOW.height,
-          x: typeof saved.x === 'number' ? saved.x : DEFAULT_WINDOW.x,
-          y: typeof saved.y === 'number' ? saved.y : DEFAULT_WINDOW.y,
+          // Always open at the top-left corner of the primary display work area.
+          x: topLeft.x,
+          y: topLeft.y,
         }
       }
     } catch {
       // fall through to default
     }
   }
-  // Position at top-right of primary display
-  try {
-    const primaryDisplay = screen.getPrimaryDisplay()
-    const { width: screenW } = primaryDisplay.workAreaSize
-    return {
-      ...DEFAULT_WINDOW,
-      x: screenW - DEFAULT_WINDOW.width - 20,
-      y: 20,
-    }
-  } catch {
-    return { ...DEFAULT_WINDOW }
+  return {
+    ...DEFAULT_WINDOW,
+    x: topLeft.x,
+    y: topLeft.y,
   }
 }
 
@@ -431,8 +449,21 @@ function resolveDesktopWorkspaceFilePath() {
 
 const isWindows = process.platform === 'win32'
 
+if (isWindows) {
+  app.setAppUserModelId('sentra.prompt.desktop')
+}
+
+function resolveDesktopIconPath(): string | undefined {
+  const candidates = [
+    path.join(__dirname, 'assets', 'MyPrompt.ico'),
+    path.join(resolveDesktopProjectDir(), 'desktop', 'assets', 'MyPrompt.ico'),
+  ]
+  return candidates.find((candidate) => existsSync(candidate))
+}
+
 function createWindow() {
   const winState = loadWindowState()
+  const iconPath = resolveDesktopIconPath()
 
   mainWindow = new BrowserWindow({
     width: winState.width,
@@ -440,6 +471,7 @@ function createWindow() {
     ...(winState.x !== undefined && winState.y !== undefined
       ? { x: winState.x, y: winState.y }
       : {}),
+    ...(iconPath ? { icon: iconPath } : {}),
     resizable: true,
     minWidth: FALLBACK_MIN_SIZE.width,
     minHeight: FALLBACK_MIN_SIZE.height,
@@ -687,19 +719,21 @@ app.whenReady().then(async () => {
     if (!mainWindow || isSmokeMode) return
     const { mode } = payload as { mode?: 'expanded' | 'minimized' | 'normal' }
     const primaryDisplay = screen.getPrimaryDisplay()
-    const { width: screenW, height: screenH } = primaryDisplay.workAreaSize
+    const workArea = primaryDisplay.workArea
     const currentBounds = mainWindow.getBounds()
 
     if (mode === 'expanded') {
       const panelWidth = DEFAULT_WINDOW.width - 8
       const panelHeight = DEFAULT_WINDOW.height - 8
-      // Keep current X/Y if valid, otherwise default to top-right
+      // Keep current X/Y if valid, otherwise default to top-left
       const x =
-        currentBounds.x >= 0 && currentBounds.x + panelWidth <= screenW
+        currentBounds.x >= workArea.x && currentBounds.x + panelWidth <= workArea.x + workArea.width
           ? currentBounds.x
-          : screenW - panelWidth - 16
+          : workArea.x
       const y =
-        currentBounds.y >= 0 && currentBounds.y + panelHeight <= screenH ? currentBounds.y : 16
+        currentBounds.y >= workArea.y && currentBounds.y + panelHeight <= workArea.y + workArea.height
+          ? currentBounds.y
+          : workArea.y
       mainWindow.setBounds({ x, y, width: panelWidth, height: panelHeight })
     } else {
       // Restore normal size, keep position

@@ -13,6 +13,7 @@ export const DesktopCommandIdSchema = z.enum([
   'transform:run',
   'optimize:run',
   'evaluate:run',
+  'evaluate:live',
   'help:show',
   'library:list',
   'library:search',
@@ -40,6 +41,7 @@ export const DesktopCommandIdSchema = z.enum([
   'repo:context',
   'repo:clear',
   'repo:pick',
+  'workspace:compare',
   'usage:summary',
   'subscription:upgrade',
   'auth:login',
@@ -122,7 +124,7 @@ export const DesktopTemplateTestDrivePayloadSchema = z.object({
 })
 
 export const DesktopArtifactDispatchPayloadSchema = z.object({
-  target: z.enum(['file', 'claude-cli']).default('file'),
+  target: z.enum(['file', 'claude-cli', 'agy-cli']).default('file'),
   content: z.string().min(1).max(100_000),
   title: z.string().max(120).optional(),
   destinationDir: z.string().max(500).optional(),

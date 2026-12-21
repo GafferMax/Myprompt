@@ -39,12 +39,14 @@ import {
 } from '../../lib/desktop/local-config-store'
 import { loadDesktopSession } from '../../lib/desktop/session-store'
 import { evaluatePrompt } from '../../lib/evaluator/engine'
+import { runOutputEvaluation } from '../../lib/evaluator/output-eval'
 import { getAvailableProviders } from '../../lib/llm/provider-registry'
 import {
   resolveGuestProvider as resolveAvailableGuestProvider,
   type DesktopRemoteProvider,
 } from '../../lib/llm/provider-readiness'
 import { resolveProviderApiKey } from '../../lib/llm/user-api-keys'
+import { comparePromptRuns, formatAbComparisonReport } from '../../lib/optimizer/ab-compare'
 import { optimizePrompt, optimizePromptStreaming } from '../../lib/optimizer/engine'
 import {
   extractRepoPathFromIdea,
@@ -59,6 +61,7 @@ import { type RepoSessionManager } from '../../lib/desktop/repo-session'
 import { transformPrompt } from '../../lib/transform/engine'
 import { TransformRequestSchema } from '../../lib/transform/schemas'
 import {
+  EvaluateLiveRequestSchema,
   EvaluateRequestSchema,
   OptimizeRequestSchema,
   type LLMProviderName,
@@ -189,11 +192,12 @@ const LOCAL_PROVIDER_ENV_MAP: Record<LocalVaultApiProvider, string> = {
 const LOCAL_MODEL_ENV_MAP: Partial<Record<LLMProviderName, string>> = {
   CLAUDE: 'ANTHROPIC_MODEL',
   CLAUDE_CLI: 'CLAUDE_CLI_MODEL',
+  AGY_CLI: 'AGY_CLI_MODEL',
   OPENAI: 'OPENAI_MODEL',
 }
 
 function applyProviderEnvChange(provider: LLMProviderName, apiKey: string | null) {
-  if (provider === 'LOCAL' || provider === 'CLAUDE_CLI') return
+  if (provider === 'LOCAL' || provider === 'CLAUDE_CLI' || provider === 'AGY_CLI') return
   const envKey = LOCAL_PROVIDER_ENV_MAP[provider]
   if (apiKey && apiKey.trim()) {
     process.env[envKey] = apiKey.trim()
@@ -227,7 +231,9 @@ function getEffectiveShellProviderState() {
       ? process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL_MAP.CLAUDE
       : provider === 'CLAUDE_CLI'
         ? process.env.CLAUDE_CLI_MODEL?.trim() || DEFAULT_MODEL_MAP.CLAUDE_CLI
-        : DEFAULT_MODEL_MAP[provider]
+        : provider === 'AGY_CLI'
+          ? process.env.AGY_CLI_MODEL?.trim() || DEFAULT_MODEL_MAP.AGY_CLI
+          : DEFAULT_MODEL_MAP[provider]
   return {
     preferredProvider: provider,
     preferredModel: model,
@@ -709,6 +715,7 @@ export async function handleDesktopCommand(
         !rawProvider ||
         rawProvider === 'LOCAL' ||
         rawProvider === 'CLAUDE_CLI' ||
+        rawProvider === 'AGY_CLI' ||
         !['CLAUDE', 'OPENAI', 'MISTRAL', 'QWEN', 'GROK'].includes(rawProvider)
       ) {
         throw new Error('Supported API key provider is required (CLAUDE, OPENAI, MISTRAL, QWEN, GROK).')
@@ -738,6 +745,7 @@ export async function handleDesktopCommand(
           activeProvider: config.activeProvider ?? null,
           models: config.models,
           claudeCliEnabled: config.claudeCliEnabled,
+          agyCliEnabled: config.agyCliEnabled,
           hotkey: config.hotkey,
         },
         shellState: getEffectiveShellProviderState(),
@@ -765,6 +773,9 @@ export async function handleDesktopCommand(
       const configPath = resolveDesktopConfigFilePath()
       if (parsed.provider === 'CLAUDE_CLI') {
         process.env.SENTRA_CLAUDE_CLI = '1'
+      }
+      if (parsed.provider === 'AGY_CLI') {
+        process.env.SENTRA_AGY_CLI = '1'
       }
       process.env.SENTRA_DESKTOP_PROVIDER = parsed.provider
       setLocalActiveProvider(configPath, parsed.provider)
@@ -800,11 +811,60 @@ export async function handleDesktopCommand(
       })
     }
 
+    if (command === 'evaluate:live') {
+      const parsed = EvaluateLiveRequestSchema.parse(normalizedPayload)
+      const user = await tryResolveDesktopUser(accessToken)
+      const provider = user
+        ? (parsed.provider ?? (resolveGuestProvider(undefined) as LLMProviderName))
+        : resolveGuestProvider(parsed.provider)
+      const apiKey = user ? await resolveProviderApiKey(user.id, provider) : undefined
+      return runOutputEvaluation({
+        promptText: parsed.promptText,
+        variables: parsed.variables,
+        provider,
+        apiKey,
+      })
+    }
+
+    if (command === 'workspace:compare') {
+      const recentRuns = await desktopWorkspaceStore.listRecentRuns()
+      if (recentRuns.length < 2) {
+        return {
+          status: 'INSUFFICIENT_RUNS',
+          message: 'Need at least 2 recent runs to compare. Run two prompts first, then type compare.',
+        }
+      }
+      const candidateRun = recentRuns[0]
+      const baselineRun = recentRuns[1]
+      const comparison = comparePromptRuns(
+        {
+          label: `Previous (${baselineRun.outputKind ?? baselineRun.sourceMode})`,
+          promptText: baselineRun.outputText,
+          outputKind: baselineRun.outputKind,
+          complete: baselineRun.quality?.complete,
+          degraded: baselineRun.quality?.degraded,
+        },
+        {
+          label: `Latest (${candidateRun.outputKind ?? candidateRun.sourceMode})`,
+          promptText: candidateRun.outputText,
+          outputKind: candidateRun.outputKind,
+          complete: candidateRun.quality?.complete,
+          degraded: candidateRun.quality?.degraded,
+        }
+      )
+      return {
+        status: 'SUCCESS',
+        comparison,
+        report: formatAbComparisonReport(comparison),
+      }
+    }
+
     if (command === 'artifact:dispatch') {
       const parsed = DesktopArtifactDispatchPayloadSchema.parse(normalizedPayload)
       const attachedRepoPath = activeCoreOptions.repoSession?.getSummary().repoPath ?? undefined
       const destinationDir =
-        parsed.destinationDir || (parsed.target === 'claude-cli' ? attachedRepoPath : undefined)
+        parsed.destinationDir ||
+        (parsed.target === 'claude-cli' || parsed.target === 'agy-cli' ? attachedRepoPath : undefined)
       return dispatchDesktopArtifact({
         target: parsed.target,
         content: parsed.content,

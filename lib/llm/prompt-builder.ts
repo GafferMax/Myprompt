@@ -7,7 +7,7 @@ import type {
   LLMProviderName,
   OptimizeLane,
 } from '@/types'
-import { METAPROMPT } from '@/lib/optimizer/metaprompt-text'
+import { METAPROMPT, METAPROMPT_REASONING } from '@/lib/optimizer/metaprompt-text'
 import { splitTemplateVariables } from '@/lib/optimizer/prompt-template-format'
 
 interface OptimizePromptParams {
@@ -72,6 +72,14 @@ const EXPLICIT_FORMAT_PATTERN =
 const HEADING_LINE_PATTERN = /^\s{0,3}(?:#{1,6}\s+.+|\d+\.\s+.+)$/m
 const TECHNICAL_ARCHITECTURE_PATTERN =
   /(?:distributed systems?|real-time communication|websocket|message broker|database architecture|system design|arsitektur|scalabilit|low-latency|fault tolerance|gateway|push notification|chatting real-time)/i
+
+function formatRepoContextBlock(repoContext?: string): string {
+  const trimmed = repoContext?.trim()
+  if (!trimmed) {
+    return ''
+  }
+  return `<repository_context>\nVERIFIED REPOSITORY CONTEXT (from disk):\n${trimmed}\n</repository_context>`
+}
 
 function buildOperatorPriorities(rawIdea: string, taskType: TaskType): string | null {
   const isOperatorHeavyTask =
@@ -219,6 +227,8 @@ Quality bar (every Super Prompt must satisfy these):
 - Constraints are testable: each one must be checkable against the produced output.
 - Preserve the user's original intent: enrich it, do not redirect it.
 - Prefer dense, information-complete bullets and short clauses over elaborate paragraphs. Specificity is quality; verbosity is not.
+- Include an explicit missing-data guardrail in CONSTRAINTS (e.g., instruct the model to output INSUFFICIENT_DATA or ask for specific missing inputs instead of fabricating facts).
+- When the task involves structured output, classification, or extraction, include 1-2 brief input-to-output examples inside OUTPUT FORMAT to anchor formatting.
 ${SHARED_QUALITY_RULES.map((r) => `- ${r}`).join('\n')}
 - For tables, calculations, and analysis tasks: preserve source numbers verbatim, keep formulas/results explicit, and use compact tables or bullets when requested.
 - Optimize for operator usability: direct outputs first, decorative prose never.
@@ -324,8 +334,9 @@ SETTINGS:
     prompt += `\n\n${operatorPriorities}`
   }
 
-  if (repoContext?.trim()) {
-    prompt += `\n\nVERIFIED REPOSITORY CONTEXT (from disk):\n${repoContext.trim()}`
+  const repoBlock = formatRepoContextBlock(repoContext)
+  if (repoBlock) {
+    prompt += `\n\n${repoBlock}`
   }
 
   prompt += `\n\n${qualityRoutingGuidance}`
@@ -448,9 +459,8 @@ export function buildCodingBriefUserPrompt(params: {
   repoContext?: string
 }): string {
   const { rawIdea, refinement, repoContext } = params
-  const repoBlock = repoContext?.trim()
-    ? `\n\nVERIFIED REPOSITORY CONTEXT (from disk):\n${repoContext.trim()}`
-    : ''
+  const formattedRepo = formatRepoContextBlock(repoContext)
+  const repoBlock = formattedRepo ? `\n\n${formattedRepo}` : ''
 
   if (!refinement) {
     return `RAW IDEA: "${rawIdea}"${repoBlock}
@@ -482,6 +492,7 @@ Return the refined Coding Brief now.`
 export function buildPromptTemplateUserPrompt(params: {
   rawIdea: string
   repoContext?: string
+  reasoningMode?: boolean
 }): string {
   const { task, variables } = splitTemplateVariables(params.rawIdea)
   let steering =
@@ -489,10 +500,10 @@ export function buildPromptTemplateUserPrompt(params: {
   if (variables.length > 0) {
     steering += `\nYour <Inputs> block, and the prompt template you write in <Instructions>, must use exactly these input variables and no others: ${variables.map((name) => `{$${name}}`).join(', ')}.`
   }
-  const repoBlock = params.repoContext?.trim()
-    ? `\n\nVERIFIED REPOSITORY CONTEXT (from disk):\n${params.repoContext.trim()}`
-    : ''
-  return `${METAPROMPT.replace('{{TASK}}', () => task)}${repoBlock}
+  const formattedRepo = formatRepoContextBlock(params.repoContext)
+  const repoBlock = formattedRepo ? `\n\n${formattedRepo}` : ''
+  const basePrompt = params.reasoningMode ? METAPROMPT_REASONING : METAPROMPT
+  return `${basePrompt.replace('{{TASK}}', () => task)}${repoBlock}
 
 ${steering}`
 }

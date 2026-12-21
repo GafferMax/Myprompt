@@ -18,12 +18,13 @@ export const LocalDesktopConfigSchema = z.object({
   activeProvider: LLMProviderNameSchema.optional(),
   models: z.record(z.string(), z.string()).default({}),
   claudeCliEnabled: z.boolean().default(false),
+  agyCliEnabled: z.boolean().default(false),
   hotkey: z.string().min(1).default(DEFAULT_DESKTOP_HOTKEY),
   encryptedKeys: z.record(z.string(), EncryptedVaultEntrySchema).default({}),
 })
 export type LocalDesktopConfig = z.infer<typeof LocalDesktopConfigSchema>
 
-export type LocalVaultApiProvider = Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI'>
+export type LocalVaultApiProvider = Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI' | 'AGY_CLI'>
 
 export interface LocalVaultCryptoAdapter {
   isEncryptionAvailable(): boolean
@@ -42,12 +43,14 @@ const PROVIDER_ENV_KEY_MAP: Record<LocalVaultApiProvider, string> = {
 const PROVIDER_MODEL_ENV_MAP: Partial<Record<LLMProviderName, string>> = {
   CLAUDE: 'ANTHROPIC_MODEL',
   CLAUDE_CLI: 'CLAUDE_CLI_MODEL',
+  AGY_CLI: 'AGY_CLI_MODEL',
   OPENAI: 'OPENAI_MODEL',
 }
 
 const ORDERED_PROVIDERS: LLMProviderName[] = [
   'CLAUDE',
   'CLAUDE_CLI',
+  'AGY_CLI',
   'OPENAI',
   'MISTRAL',
   'QWEN',
@@ -189,6 +192,10 @@ export function listLocalProviderKeyStates(filePath: string): ProviderKeyStatus[
       if (current.claudeCliEnabled || process.env.SENTRA_CLAUDE_CLI === '1') {
         source = 'LOCAL'
       }
+    } else if (provider === 'AGY_CLI') {
+      if (current.agyCliEnabled || process.env.SENTRA_AGY_CLI === '1') {
+        source = 'LOCAL'
+      }
     } else if (current.encryptedKeys[provider]) {
       source = 'USER'
     } else {
@@ -238,6 +245,7 @@ export function setLocalActiveProvider(
     ...current,
     ...(provider ? { activeProvider: provider } : {}),
     ...(provider === 'CLAUDE_CLI' ? { claudeCliEnabled: true } : {}),
+    ...(provider === 'AGY_CLI' ? { agyCliEnabled: true } : {}),
   }
   if (!provider) {
     delete next.activeProvider
@@ -285,6 +293,10 @@ export function applyLocalConfigToProcessEnv(
 
   if (config.claudeCliEnabled) {
     process.env.SENTRA_CLAUDE_CLI = '1'
+  }
+
+  if (config.agyCliEnabled) {
+    process.env.SENTRA_AGY_CLI = '1'
   }
 
   if (config.activeProvider) {

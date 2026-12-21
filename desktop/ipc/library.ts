@@ -105,7 +105,11 @@ export async function createDesktopPrompt(userId: string, payload: Partial<Creat
 
   const tags = Array.from(new Set(['desktop', ...normalized.tags]))
   const prismaTargetLlm =
-    normalized.targetLlm === 'CLAUDE_CLI' ? 'CLAUDE' : normalized.targetLlm
+    normalized.targetLlm === 'CLAUDE_CLI'
+      ? 'CLAUDE'
+      : normalized.targetLlm === 'AGY_CLI'
+        ? 'LOCAL'
+        : normalized.targetLlm
 
   const prompt = await prisma.prompt.create({
     data: {

@@ -1,6 +1,7 @@
 // Drferdi Transformer Engine V2 — Optimizer Engine
 import { getStrategyHints } from './strategies'
 import { applyCanonicalReport, parseCodingBriefSections } from './coding-brief-format'
+import { isReasoningModel } from './model-capabilities'
 import { parsePromptTemplate, PromptTemplateError } from './prompt-template-format'
 import { collectProviderStream } from './provider-stream'
 import { parseSuperPromptMarkdown } from './super-prompt-format'
@@ -251,14 +252,16 @@ async function runPromptTemplateRoute(
     providerOverrides.model,
     providerOverrides.baseUrl
   )
+  const reasoningMode = isReasoningModel(provider.activeModel)
   const llmRequest = {
     systemPrompt: '',
     userPrompt: buildPromptTemplateUserPrompt({
       rawIdea: request.rawIdea,
       repoContext: request.repoContext,
+      reasoningMode,
     }),
     maxTokens: PROMPT_TEMPLATE_MAX_TOKENS,
-    temperature: PROMPT_TEMPLATE_TEMPERATURE,
+    temperature: reasoningMode ? 1 : PROMPT_TEMPLATE_TEMPERATURE,
   }
 
   let raw: string

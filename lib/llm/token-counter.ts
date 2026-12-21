@@ -5,6 +5,7 @@ import type { LLMProviderName } from '@/types'
 const CHARS_PER_TOKEN: Record<LLMProviderName, number> = {
   CLAUDE: 3.5,
   CLAUDE_CLI: 3.5,
+  AGY_CLI: 3.8,
   OPENAI: 4.0,
   MISTRAL: 3.8,
   QWEN: 3.5,
