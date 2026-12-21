@@ -8,6 +8,7 @@ export const DEFAULT_PROVIDER = 'GROK' as const
 export const DEFAULT_MODEL_MAP = {
   CLAUDE: 'claude-sonnet-5-5',
   CLAUDE_CLI: 'sonnet',
+  AGY_CLI: 'gemini-helium-medium',
   OPENAI: 'gpt-4o',
   MISTRAL: 'mistral-large-latest',
   QWEN: 'qwen-plus',

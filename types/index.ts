@@ -6,6 +6,7 @@ import { z } from 'zod'
 export const LLMProviderNameSchema = z.enum([
   'CLAUDE',
   'CLAUDE_CLI',
+  'AGY_CLI',
   'OPENAI',
   'MISTRAL',
   'QWEN',
@@ -116,6 +117,14 @@ export const EvaluateRequestSchema = z.object({
 })
 export type EvaluateRequest = z.infer<typeof EvaluateRequestSchema>
 
+export const EvaluateLiveRequestSchema = z.object({
+  promptText: z.string().min(1, 'Prompt text is required').max(50_000, 'Prompt too long'),
+  provider: LLMProviderNameSchema.optional(),
+  variables: z.array(z.string().min(1).max(80)).max(20).optional(),
+  apiKey: z.string().optional(),
+})
+export type EvaluateLiveRequest = z.infer<typeof EvaluateLiveRequestSchema>
+
 export const ProviderKeySourceSchema = z.enum(['USER', 'ENV', 'LOCAL', 'NONE'])
 export type ProviderKeySource = z.infer<typeof ProviderKeySourceSchema>
 
@@ -127,7 +136,7 @@ export const ProviderKeyStatusSchema = z.object({
 export type ProviderKeyStatus = z.infer<typeof ProviderKeyStatusSchema>
 
 const NonLocalProviderSchema = LLMProviderNameSchema.refine(
-  (provider) => provider !== 'LOCAL' && provider !== 'CLAUDE_CLI',
+  (provider) => provider !== 'LOCAL' && provider !== 'CLAUDE_CLI' && provider !== 'AGY_CLI',
   'Local and CLI providers do not use API keys'
 )
 

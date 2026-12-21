@@ -7,6 +7,7 @@ import type { LLMProviderName, ProviderKeySource, ProviderKeyStatus } from '@/ty
 const PROVIDERS: LLMProviderName[] = [
   'CLAUDE',
   'CLAUDE_CLI',
+  'AGY_CLI',
   'OPENAI',
   'MISTRAL',
   'QWEN',
@@ -17,6 +18,7 @@ const PROVIDERS: LLMProviderName[] = [
 const envKeyMap: Record<LLMProviderName, string | null> = {
   CLAUDE: 'ANTHROPIC_API_KEY',
   CLAUDE_CLI: null,
+  AGY_CLI: null,
   OPENAI: 'OPENAI_API_KEY',
   MISTRAL: 'MISTRAL_API_KEY',
   QWEN: 'QWEN_API_KEY',
@@ -44,7 +46,9 @@ function getEnvApiKey(provider: LLMProviderName): string | null {
   return value ? value : null
 }
 
-function toPrismaProvider(provider: Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI'>): LLMProvider {
+function toPrismaProvider(
+  provider: Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI' | 'AGY_CLI'>
+): LLMProvider {
   return provider as LLMProvider
 }
 
@@ -63,6 +67,8 @@ export async function listProviderKeyStates(userId: string): Promise<ProviderKey
       source = 'LOCAL'
     } else if (provider === 'CLAUDE_CLI') {
       source = process.env.SENTRA_CLAUDE_CLI?.trim() === '1' ? 'LOCAL' : 'NONE'
+    } else if (provider === 'AGY_CLI') {
+      source = process.env.SENTRA_AGY_CLI?.trim() === '1' ? 'LOCAL' : 'NONE'
     } else if (userConfiguredProviders.has(provider)) {
       source = 'USER'
     } else if (getEnvApiKey(provider)) {
@@ -79,7 +85,7 @@ export async function listProviderKeyStates(userId: string): Promise<ProviderKey
 
 export async function upsertUserProviderKey(
   userId: string,
-  provider: Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI'>,
+  provider: Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI' | 'AGY_CLI'>,
   apiKey: string
 ): Promise<void> {
   const encryptedKey = encrypt(apiKey)
@@ -108,7 +114,7 @@ export async function upsertUserProviderKey(
 
 export async function deleteUserProviderKey(
   userId: string,
-  provider: Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI'>
+  provider: Exclude<LLMProviderName, 'LOCAL' | 'CLAUDE_CLI' | 'AGY_CLI'>
 ): Promise<void> {
   await prisma.userApiKey.deleteMany({
     where: {
@@ -122,7 +128,7 @@ export async function resolveProviderApiKey(
   userId: string,
   provider: LLMProviderName
 ): Promise<string | undefined> {
-  if (provider === 'LOCAL' || provider === 'CLAUDE_CLI') {
+  if (provider === 'LOCAL' || provider === 'CLAUDE_CLI' || provider === 'AGY_CLI') {
     return undefined
   }
 

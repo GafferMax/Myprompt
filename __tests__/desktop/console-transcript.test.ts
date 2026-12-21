@@ -444,6 +444,7 @@ describe('console transcript command language', () => {
       '[c] copy',
       '[r] rerun',
       '[e] evaluate',
+      '[v] verify',
       '[l] library',
     ])
     expect(findLine('Finished in')).toBeUndefined()

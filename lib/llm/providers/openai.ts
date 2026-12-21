@@ -4,6 +4,7 @@ import OpenAI from 'openai'
 import type { LLMProviderAdapter, ProviderConfig } from '../types'
 
 import { DEFAULT_MODEL_MAP } from '@/lib/constants'
+import { shouldOmitTemperature } from '@/lib/optimizer/model-capabilities'
 import type { LLMRequest, LLMResponse } from '@/types'
 
 function extractStreamTextDelta(chunk: unknown): string {
@@ -84,7 +85,7 @@ export class OpenAIProvider implements LLMProviderAdapter {
     const response = await this.client.chat.completions.create({
       model: this.model,
       max_tokens: request.maxTokens,
-      temperature: request.temperature,
+      ...(!shouldOmitTemperature(this.model) && { temperature: request.temperature }),
       messages: [
         // An empty system prompt (Prompt Template route) is omitted, not sent blank.
         ...(request.systemPrompt ? [{ role: 'system' as const, content: request.systemPrompt }] : []),
@@ -105,7 +106,7 @@ export class OpenAIProvider implements LLMProviderAdapter {
     const stream = await this.client.chat.completions.create({
       model: this.model,
       max_tokens: request.maxTokens,
-      temperature: request.temperature,
+      ...(!shouldOmitTemperature(this.model) && { temperature: request.temperature }),
       stream: true,
       messages: [
         // An empty system prompt (Prompt Template route) is omitted, not sent blank.

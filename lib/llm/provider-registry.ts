@@ -1,5 +1,6 @@
 // Drferdi Transformer Engine V2 — Provider Registry
 import { OPENROUTER_LANE_MODEL_FALLBACKS } from './constants'
+import { AgyCliProvider } from './providers/agy-cli'
 import { AnthropicProvider } from './providers/anthropic'
 import { ClaudeCliProvider } from './providers/claude-cli'
 import { GrokProvider } from './providers/grok'
@@ -17,6 +18,7 @@ const providerConstructors: Record<
 > = {
   CLAUDE: AnthropicProvider,
   CLAUDE_CLI: ClaudeCliProvider,
+  AGY_CLI: AgyCliProvider,
   OPENAI: OpenAIProvider,
   MISTRAL: MistralProvider,
   QWEN: QwenProvider,
@@ -27,6 +29,7 @@ const providerConstructors: Record<
 const envKeyMap: Record<LLMProviderName, string> = {
   CLAUDE: 'ANTHROPIC_API_KEY',
   CLAUDE_CLI: 'SENTRA_CLAUDE_CLI',
+  AGY_CLI: 'SENTRA_AGY_CLI',
   OPENAI: 'OPENAI_API_KEY',
   MISTRAL: 'MISTRAL_API_KEY',
   QWEN: 'QWEN_API_KEY',
@@ -71,7 +74,7 @@ export function getProvider(
 
   const resolvedKey = apiKey || process.env[envKeyMap[name]] || ''
 
-  if (!resolvedKey && name !== 'LOCAL' && name !== 'CLAUDE_CLI') {
+  if (!resolvedKey && name !== 'LOCAL' && name !== 'CLAUDE_CLI' && name !== 'AGY_CLI') {
     throw new Error(
       `No API key provided for ${name}. Set ${envKeyMap[name]} or provide an API key.`
     )
@@ -88,6 +91,10 @@ export function getAvailableProviders(): LLMProviderName[] {
     } else if (name === 'CLAUDE_CLI') {
       if (process.env.SENTRA_CLAUDE_CLI?.trim() === '1') {
         available.push('CLAUDE_CLI')
+      }
+    } else if (name === 'AGY_CLI') {
+      if (process.env.SENTRA_AGY_CLI?.trim() === '1') {
+        available.push('AGY_CLI')
       }
     } else if (process.env[envKey]?.trim()) {
       available.push(name as LLMProviderName)
@@ -108,6 +115,11 @@ export function getScopedProviderOverrides(
 
   if (provider === 'CLAUDE_CLI') {
     const model = process.env.CLAUDE_CLI_MODEL?.trim()
+    return model ? { model } : {}
+  }
+
+  if (provider === 'AGY_CLI') {
+    const model = process.env.AGY_CLI_MODEL?.trim()
     return model ? { model } : {}
   }
 

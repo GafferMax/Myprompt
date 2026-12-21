@@ -40,6 +40,8 @@ describe('local-config-store', () => {
     delete process.env.ANTHROPIC_API_KEY
     delete process.env.ANTHROPIC_MODEL
     delete process.env.SENTRA_CLAUDE_CLI
+    delete process.env.SENTRA_AGY_CLI
+    delete process.env.AGY_CLI_MODEL
     delete process.env.SENTRA_DESKTOP_PROVIDER
   })
 
@@ -99,5 +101,27 @@ describe('local-config-store', () => {
     // Resetting model override to 'default' removes it
     const afterReset = setLocalProviderModel(configPath, 'CLAUDE', 'default')
     expect(afterReset.models.CLAUDE).toBeUndefined()
+  })
+
+  it('persists AGY_CLI activeProvider, agyCliEnabled, and gemini-helium-medium model override', () => {
+    setLocalActiveProvider(configPath, 'AGY_CLI')
+    setLocalProviderModel(configPath, 'AGY_CLI', 'gemini-helium-medium')
+
+    const loaded = loadLocalDesktopConfig(configPath)
+    expect(loaded.activeProvider).toBe('AGY_CLI')
+    expect(loaded.agyCliEnabled).toBe(true)
+    expect(loaded.models.AGY_CLI).toBe('gemini-helium-medium')
+
+    const states = listLocalProviderKeyStates(configPath)
+    expect(states.find((s) => s.provider === 'AGY_CLI')).toEqual({
+      provider: 'AGY_CLI',
+      hasKey: true,
+      source: 'LOCAL',
+    })
+
+    hydrateProcessEnvFromLocalConfig(configPath, mockCrypto)
+    expect(process.env.SENTRA_AGY_CLI).toBe('1')
+    expect(process.env.AGY_CLI_MODEL).toBe('gemini-helium-medium')
+    expect(process.env.SENTRA_DESKTOP_PROVIDER).toBe('AGY_CLI')
   })
 })

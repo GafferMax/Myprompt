@@ -1,5 +1,20 @@
 # HANDOFF
 
+## 2026-12-21 - AGY_CLI provider, top-left launch, icon, and 2026 prompt upgrades (Antigravity)
+
+- Added `AGY_CLI` provider adapter (`lib/llm/providers/agy-cli.ts`, official `agy` CLI `stream-json`, default `gemini-helium-medium`) across types, registry, local vault config, IPC, main, and renderer.
+- Updated `desktop/main.ts` to always open at the primary display top-left `workArea` while keeping persisted resize dimensions, and added capsule-local `desktop/assets/MyPrompt.ico` with Windows `AppUserModelId`.
+- Shipped 4 prompt-engineering upgrade tracks:
+  - **P0:** `lib/optimizer/model-capabilities.ts` + `METAPROMPT_REASONING` auto-detection (no manual `<thinking>` instructions or forced `temperature: 0` on reasoning models; classic `METAPROMPT` preserved for non-reasoning models).
+  - **P2:** `<repository_context>` XML wrapping ahead of closing directives, `INSUFFICIENT_DATA` guardrails, and few-shot `<examples>` guidance across `Super Prompt`, `claude`, and `gemini` compilers.
+  - **P1:** `lib/evaluator/output-eval.ts` 3-case live output evaluation (`nominal`, `edge`, `missing_data`) via IPC `evaluate:live`, `eval-live` / `verify`, and `[v] verify`.
+  - **P3:** `send agy [dir]` dispatch target (`artifact-dispatch.ts`) and A/B prompt run comparison (`lib/optimizer/ab-compare.ts`, IPC `workspace:compare`, `compare`).
+- PASS / exit 0: `pnpm run verify` (`verify:structure`, `lint`, `typecheck`, `pretest`, Vitest **33 files / 262 tests**, `desktop:build`, `desktop:smoke`, `deploy:dry-run`) and `pnpm run test:e2e` (**5/5 Playwright E2E**).
+
+## 2026-12-21 - Jev rule removed (Claude Code)
+
+- `AGENTS.md` no longer tells agents to call `jev_route`; Jev was removed from the monorepo at Gaffer's request. Nothing else changed.
+
 ## 2026-12-01 - Track 1 & 2, Repo Context Workspace, gaffercode/Myprompt publish, and docs alignment (Grav)
 
 - Shipped Track 1 (encrypted local vault `sentra-desktop-config.json` via Electron `safeStorage` DPAPI, `CLAUDE_CLI` provider adapter via `claude -p`, live `provider`/`model`/`hotkey` console commands, global `Ctrl+Alt+P` summon hotkey, `claude-sonnet-5-5` default with automatic `temperature` omission for Claude 4.7+/5.x).

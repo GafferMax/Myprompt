@@ -4,8 +4,10 @@ import path from 'node:path'
 
 import type { OutputKind } from '@/types'
 
+export type DesktopArtifactTarget = 'file' | 'claude-cli' | 'agy-cli'
+
 export interface DispatchDesktopArtifactInput {
-  target: 'file' | 'claude-cli'
+  target: DesktopArtifactTarget
   content: string
   title?: string
   destinationDir?: string
@@ -14,7 +16,7 @@ export interface DispatchDesktopArtifactInput {
 }
 
 export interface DispatchDesktopArtifactResult {
-  target: 'file' | 'claude-cli'
+  target: DesktopArtifactTarget
   filePath: string
   bytesWritten: number
   launched?: boolean
@@ -76,22 +78,33 @@ function writeUtf8Atomic(filePath: string, content: string): number {
   }
 }
 
-function launchDetachedClaudeTerminal(workDir: string, filePath: string): boolean {
+export function buildTerminalLaunchSpec(
+  target: 'claude-cli' | 'agy-cli',
+  filePath: string
+): { windowTitle: string; command: string; args: string[] } {
+  // Pass only the verified file path; never interpolate untrusted prompt content into a shell command.
+  const escapedFile = filePath.replace(/'/g, "''")
+  const binary = target === 'agy-cli' ? 'agy' : 'claude'
+  const windowTitle = target === 'agy-cli' ? 'Sentra AGY Dispatch' : 'Sentra Claude Dispatch'
+  const psCommand = `Write-Host 'Sentra Prompt exported to: ${escapedFile}' -ForegroundColor Cyan; ${binary}`
+
+  return {
+    windowTitle,
+    command: 'cmd.exe',
+    args: ['/c', 'start', windowTitle, 'pwsh.exe', '-NoExit', '-NoProfile', '-Command', psCommand],
+  }
+}
+
+function launchDetachedCliTerminal(target: 'claude-cli' | 'agy-cli', workDir: string, filePath: string): boolean {
   try {
     if (process.platform === 'win32') {
-      // Pass only the verified file path; never interpolate untrusted prompt content into a shell command.
-      const escapedFile = filePath.replace(/'/g, "''")
-      const psCommand = `Write-Host 'Sentra Prompt exported to: ${escapedFile}' -ForegroundColor Cyan; claude`
-      const child = spawn(
-        'cmd.exe',
-        ['/c', 'start', 'Sentra Claude Dispatch', 'pwsh.exe', '-NoExit', '-NoProfile', '-Command', psCommand],
-        {
-          cwd: workDir,
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: false,
-        }
-      )
+      const spec = buildTerminalLaunchSpec(target, filePath)
+      const child = spawn(spec.command, spec.args, {
+        cwd: workDir,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      })
       child.unref()
       return true
     }
@@ -110,8 +123,8 @@ export function dispatchDesktopArtifact(
   const filePath = path.join(targetDir, fileName)
   const bytesWritten = writeUtf8Atomic(filePath, `${input.content.trimEnd()}\n`)
 
-  if (input.target === 'claude-cli') {
-    const launched = launchDetachedClaudeTerminal(targetDir, filePath)
+  if (input.target === 'claude-cli' || input.target === 'agy-cli') {
+    const launched = launchDetachedCliTerminal(input.target, targetDir, filePath)
     return {
       target: input.target,
       filePath,
