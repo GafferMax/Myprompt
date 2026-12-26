@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -11,7 +10,6 @@ export interface DeepRepoContext {
   projectName?: string
   packageManager?: string
   branch?: string
-  dirtyCount?: number
   technologies: string[]
   scripts: string[]
   keyFiles: string[]
@@ -182,44 +180,14 @@ function collectDepthTwoTree(repoPath: string): { treeLines: string[]; keyFiles:
   return { treeLines, keyFiles }
 }
 
-function detectGitMetadata(repoPath: string): { branch?: string; dirtyCount?: number } {
-  if (!existsSync(path.join(repoPath, '.git'))) {
-    return {}
-  }
-
-  let branch: string | undefined
-  let dirtyCount: number | undefined
-
+// Read from .git/HEAD instead of running git: the attached folder belongs to
+// whoever made it, and git acts on the settings stored inside the folder.
+function detectGitBranch(repoPath: string): string | undefined {
   try {
-    const branchRes = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
-      cwd: repoPath,
-      encoding: 'utf8',
-      timeout: 1500,
-      windowsHide: true,
-    })
-    if (branchRes.status === 0 && branchRes.stdout.trim()) {
-      branch = branchRes.stdout.trim()
-    }
-
-    const statusRes = spawnSync('git', ['status', '--porcelain'], {
-      cwd: repoPath,
-      encoding: 'utf8',
-      timeout: 1500,
-      windowsHide: true,
-    })
-    if (statusRes.status === 0) {
-      const lines = statusRes.stdout
-        .split(/\r?\n/)
-        .filter((line) => line.trim().length > 0)
-      dirtyCount = lines.length
-    }
+    const head = readHeadUtf8(path.join(repoPath, '.git', 'HEAD'), 1024)
+    return /^ref: refs\/heads\/([^\r\n]+)/.exec(head)?.[1]
   } catch {
-    // git unavailable or timed out
-  }
-
-  return {
-    ...(branch ? { branch } : {}),
-    ...(dirtyCount !== undefined ? { dirtyCount } : {}),
+    return undefined
   }
 }
 
@@ -231,7 +199,7 @@ export async function buildDeepRepoContext(repoPath: string): Promise<DeepRepoCo
   }
 
   const { treeLines, keyFiles } = collectDepthTwoTree(resolved)
-  const gitMeta = detectGitMetadata(resolved)
+  const branch = detectGitBranch(resolved)
   const docExcerpts: Array<{ source: string; excerpt: string }> = []
 
   for (const rel of DOC_CANDIDATES) {
@@ -254,8 +222,7 @@ export async function buildDeepRepoContext(repoPath: string): Promise<DeepRepoCo
     repoName: path.basename(resolved) || resolved,
     ...(base.projectName ? { projectName: base.projectName } : {}),
     ...(base.packageManager ? { packageManager: base.packageManager } : {}),
-    ...(gitMeta.branch ? { branch: gitMeta.branch } : {}),
-    ...(gitMeta.dirtyCount !== undefined ? { dirtyCount: gitMeta.dirtyCount } : {}),
+    ...(branch ? { branch } : {}),
     technologies: base.technologies,
     scripts: base.scripts,
     keyFiles,
@@ -279,9 +246,7 @@ export function formatDeepRepoContext(
     lines.push(`Package manager: ${ctx.packageManager}`)
   }
   if (ctx.branch) {
-    const dirtySuffix =
-      ctx.dirtyCount !== undefined ? ` (${ctx.dirtyCount} uncommitted)` : ''
-    lines.push(`Git branch: ${ctx.branch}${dirtySuffix}`)
+    lines.push(`Git branch: ${ctx.branch}`)
   }
   if (ctx.technologies.length > 0) {
     lines.push(`Detected stack: ${ctx.technologies.join(', ')}`)
