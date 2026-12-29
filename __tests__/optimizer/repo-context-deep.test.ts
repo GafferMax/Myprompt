@@ -75,6 +75,15 @@ describe('repo-context-deep', () => {
     expect(formatted).not.toContain('node_modules')
   })
 
+  it('reads the branch name from .git/HEAD', async () => {
+    mkdirSync(path.join(tempDir, '.git'))
+    writeFileSync(path.join(tempDir, '.git', 'HEAD'), 'ref: refs/heads/feat/contoh\n', 'utf8')
+    expect((await buildDeepRepoContext(tempDir))?.branch).toBe('feat/contoh')
+
+    writeFileSync(path.join(tempDir, '.git', 'HEAD'), '0123456789abcdef0123456789abcdef01234567\n', 'utf8')
+    expect((await buildDeepRepoContext(tempDir))?.branch).toBeUndefined()
+  })
+
   it('handles empty folders, non-git directories, and file paths safely', async () => {
     const emptyDir = path.join(tempDir, 'empty')
     mkdirSync(emptyDir)
